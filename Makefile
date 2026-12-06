@@ -1,10 +1,20 @@
-.PHONY: run rund services stop clean wait schema gen load setup teardown
+.PHONY: run rund services stop clean wait schema kafka-schema gen load setup teardown streamer-start streamer-stop dashboard
 .DEFAULT_GOAL = run
 
 export COMPOSE_ENV_FILES := .env.local
 include .env.local
 
-CLICKHOUSE_CLIENT = docker compose exec -T clickhouse clickhouse-client --port $(CLICKHOUSE_PORT) --multiquery
+CH_NODES = 1 2 3 4 5 6
+SHARDS = 1 2 3
+TOPICS = gauges_shard1 gauges_shard2 gauges_shard3 payments_shard1 payments_shard2 payments_shard3
+GROUPS = clickhouse_gauges_shard1 clickhouse_gauges_shard2 clickhouse_gauges_shard3 \
+	clickhouse_payments_shard1 clickhouse_payments_shard2 clickhouse_payments_shard3
+
+# $(call ch_client,N) runs clickhouse-client on energosbyt_chN.
+ch_client = docker compose exec -T energosbyt_ch$(1) clickhouse-client --port $(CLICKHOUSE_PORT) --multiquery
+CLICKHOUSE_CLIENT = $(call ch_client,1)
+KAFKA = docker compose exec -T energosbyt_kafka
+KAFKA_BOOTSTRAP = --bootstrap-server localhost:$(KAFKA_INTERNAL_PORT)
 
 # Runs all services in detached mode.
 run:
@@ -26,36 +36,78 @@ stop:
 clean:
 	docker compose down -v
 
-# Waits until ClickHouse accepts queries (up to 60 seconds).
+# Waits until all ClickHouse nodes accept queries and Keeper is reachable (up to 120 seconds each),
+# otherwise ON CLUSTER DDL fails by timeout.
 wait:
-	@for i in $$(seq 1 60); do \
-		$(CLICKHOUSE_CLIENT) --query "SELECT 1" >/dev/null 2>&1 && exit 0; \
+	@for n in $(CH_NODES); do \
+		for i in $$(seq 1 120); do \
+			$(call ch_client,$$n) --query "SELECT 1" >/dev/null 2>&1 && break; \
+			[ $$i -eq 120 ] && { echo "energosbyt_ch$$n is not ready" >&2; exit 1; }; \
+			sleep 1; \
+		done; \
+	done
+	@for i in $$(seq 1 120); do \
+		$(CLICKHOUSE_CLIENT) --query "SELECT count() FROM system.zookeeper WHERE path = '/'" >/dev/null 2>&1 && exit 0; \
 		sleep 1; \
 	done; \
-	echo "ClickHouse is not ready" >&2; exit 1
+	echo "Keeper is not ready" >&2; exit 1
 
-# Creates the database and tables.
+# Creates the database, replicated tables and their Distributed wrappers on the whole cluster.
 schema: wait
 	$(CLICKHOUSE_CLIENT) < sql/table_init.sql
+
+# Creates the topics and, on the first replica of each shard (ch1, ch3, ch5), Kafka tables with views.
+kafka-schema: wait
+	@for t in $(TOPICS); do \
+		$(KAFKA) kafka-topics $(KAFKA_BOOTSTRAP) --create --if-not-exists --topic $$t \
+			--partitions 1 --replication-factor 1 || exit 1; \
+	done
+	@for s in $(SHARDS); do \
+		echo "kafka schema on energosbyt_ch$$((2 * s - 1))"; \
+		sed "s/__SHARD__/$$s/g" sql/kafka_init.sql | $(call ch_client,$$((2 * s - 1))) || exit 1; \
+	done
 
 # Generates datasets into data/.
 gen:
 	python3 generator/generate.py --out data
 
-TABLES = dim_realty dim_gauges dim_tariffs dim_users fact_gauge_bindings fact_meter_readings fact_invoice
+# fact_meter_readings and fact_payments come only from Kafka.
+TABLES = dim_realty dim_gauges dim_tariffs dim_users fact_gauge_bindings fact_invoice
 
-# Loads datasets from data/ into ClickHouse. Each table is truncated first, so reloading does not duplicate rows.
+# Loads datasets from data/ through the Distributed wrappers. Each table is truncated on the whole cluster first,
+# so reloading does not duplicate rows.
 load: wait
 	@for t in $(TABLES); do \
 		test -f data/$$t.csv || { echo "data/$$t.csv not found, run make gen" >&2; exit 1; }; \
 		echo "loading $$t"; \
-		$(CLICKHOUSE_CLIENT) --query "TRUNCATE TABLE $(CLICKHOUSE_DATABASE).$$t" || exit 1; \
-		$(CLICKHOUSE_CLIENT) --query "INSERT INTO $(CLICKHOUSE_DATABASE).$$t FORMAT CSVWithNames" < data/$$t.csv || exit 1; \
+		$(CLICKHOUSE_CLIENT) --query "TRUNCATE TABLE $(CLICKHOUSE_DATABASE).$$t ON CLUSTER energosbyt SYNC" >/dev/null || exit 1; \
+		$(CLICKHOUSE_CLIENT) --distributed_foreground_insert=1 --deduplicate_insert=disable \
+			--query "INSERT INTO $(CLICKHOUSE_DATABASE).$${t}_dist FORMAT CSVWithNames" < data/$$t.csv || exit 1; \
 	done
 
-# Creates the schema, generates and loads data. Requires running ClickHouse (make run).
-setup: schema gen load
+# Creates the schema, generates and loads data. Requires running cluster (make run).
+setup: schema kafka-schema gen load
 
-# Drops all tables, the database returns to its initial state.
+# Returns the cluster to its initial state. Order matters:
+# Kafka tables first (a group with an active consumer cannot be deleted), then tables ON CLUSTER,
+# then Keeper paths (otherwise the next make schema fails with REPLICA_ALREADY_EXISTS), then topics and groups.
 teardown: wait
-	$(CLICKHOUSE_CLIENT) < sql/table_drop.sql
+	@for s in $(SHARDS); do \
+		sed "s/__SHARD__/$$s/g" sql/kafka_drop.sql | $(call ch_client,$$((2 * s - 1))) || exit 1; \
+	done
+	$(CLICKHOUSE_CLIENT) < sql/table_drop.sql >/dev/null
+	@CLICKHOUSE_PORT=$(CLICKHOUSE_PORT) ./script/wait-ddl-queue.sh
+	@CLICKHOUSE_PORT=$(CLICKHOUSE_PORT) KEEPER_PORT=$(KEEPER_PORT) ./script/drop-keeper.sh
+	@KAFKA_INTERNAL_PORT=$(KAFKA_INTERNAL_PORT) ./script/drop-kafka.sh "$(GROUPS)" "$(TOPICS)"
+
+# Rebuilds the Grafana dashboard JSON from configs/grafana/queries/*.sql.
+# Grafana reads only the JSON, so it stays committed; run this after editing a query.
+dashboard:
+	python3 script/build-dashboard.py
+
+streamer-start:
+	docker compose --profile streamer up -d --build --force-recreate streamer
+
+# Stops the Kafka producer.
+streamer-stop:
+	docker compose --profile streamer rm -sf streamer

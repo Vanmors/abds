@@ -13,12 +13,12 @@ public class GaugeBindingsRepository {
     private final Client client;
 
     private static final String INSERT = """
-            INSERT INTO fact_gauge_bindings (gauge_id, realty_id, created_at, sign, version)
+            INSERT INTO fact_gauge_bindings_dist (gauge_id, realty_id, created_at, sign, version)
             SELECT {gauge_id:UInt64}, {realty_id:UInt64}, now(), {sign:Int8}, {version:UInt64}
             """;
 
     private static final String INSERT_PAIR = """
-            INSERT INTO fact_gauge_bindings (gauge_id, realty_id, created_at, sign, version)
+            INSERT INTO fact_gauge_bindings_dist (gauge_id, realty_id, created_at, sign, version)
             SELECT {cancel_gauge_id:UInt64}, {cancel_realty_id:UInt64}, now(), {cancel_sign:Int8}, {cancel_version:UInt64}
             UNION ALL
             SELECT {new_gauge_id:UInt64}, {new_realty_id:UInt64}, now(), {new_sign:Int8}, {new_version:UInt64}
@@ -26,7 +26,7 @@ public class GaugeBindingsRepository {
 
     private static final String FIND_ACTIVE = """
             SELECT gauge_id, version
-            FROM fact_gauge_bindings
+            FROM fact_gauge_bindings_dist
             WHERE realty_id = {realty_id:UInt64}
             GROUP BY gauge_id, version
             HAVING sum(sign) > 0
