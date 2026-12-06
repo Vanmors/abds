@@ -42,6 +42,9 @@ x-keeper: &keeper
     KEEPER_PORT: ${KEEPER_PORT:?KEEPER_PORT is not set}
     KEEPER_RAFT_PORT: ${KEEPER_RAFT_PORT:?KEEPER_RAFT_PORT is not set}
     CLICKHOUSE_METRICS_PORT: ${CLICKHOUSE_METRICS_PORT}
+    # The entrypoint chowns only CLICKHOUSE_DATA_DIR (default /var/lib/clickhouse) for the clickhouse user.
+    # On Linux the ./volume bind mount is created owned by root, and keeper exits without write access.
+    CLICKHOUSE_DATA_DIR: /var/lib/clickhouse-keeper
 
 services:
   energosbyt_keeper1:
