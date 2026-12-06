@@ -20,6 +20,7 @@ public final class Routes {
         routes.get("/realty/{id}/readings", realty::getReadings);
         routes.post("/realty/{id}/readings", realty::addReading);
         routes.get("/realty/{id}/invoices", realty::getInvoices);
+        routes.get("/realty/{id}/payments", realty::getPayments);
         routes.post("/realty/{id}/gauges", realty::bindGauge);
         routes.get("/tariffs", tariffs::getValidAt);
     }

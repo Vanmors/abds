@@ -1,0 +1,22 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:$PROMETHEUS_PORT
+    isDefault: true
+
+  # Credentials come from the grafana service environment (.env.local).
+  - name: ClickHouse
+    uid: clickhouse
+    type: grafana-clickhouse-datasource
+    jsonData:
+      host: energosbyt_ch1
+      port: $CLICKHOUSE_HTTP_PORT
+      protocol: http
+      username: $CLICKHOUSE_USER
+      defaultDatabase: $CLICKHOUSE_DATABASE
+    secureJsonData:
+      password: $CLICKHOUSE_PASSWORD

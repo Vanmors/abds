@@ -1,13 +1,15 @@
 # Сценарии SCD
 
-Ниже `CH` это `docker compose exec -T clickhouse clickhouse-client --port 9000 -d energosbyt --query`
-(запускать из корня репозитория, после `make run` и `make setup`).
+Ниже `CH` это `docker compose exec -T energosbyt_ch1 clickhouse-client --port 9000 -d energosbyt --query`
+(запускать из корня репозитория, после `make run` и `make setup`). После лабы 2 таблицы шардированы: `CH` читает
+локальные таблицы `ch1`, то есть шард 1, где лежат объект 1, собственник 1 и тариф 1 из примеров ниже.
+Для других объектов используйте обёртки `*_dist`.
 
 ## Собственник сменил фамилию (SCD 1)
 
 ```bash
-curl -X PATCH localhost:8080/users/1 -d '{"fio": "Петрова Анна Сергеевна"}'
-curl localhost:8080/users/1
+curl -X PATCH localhost:8081/users/1 -d '{"fio": "Петрова Анна Сергеевна"}'
+curl localhost:8081/users/1
 $CH "SELECT id, fio, updated_at FROM dim_users WHERE id = 1"        # старая и новая строка до слияния
 $CH "SELECT id, fio, updated_at FROM dim_users FINAL WHERE id = 1"  # только новое ФИО
 $CH "OPTIMIZE TABLE dim_users FINAL"                                 # принудительное слияние: старое ФИО удалено физически
@@ -19,9 +21,9 @@ $CH "OPTIMIZE TABLE dim_users FINAL"                                 # прин�
 ## Собственник сменил телефон дважды (SCD 3)
 
 ```bash
-curl -X PATCH localhost:8080/users/1 -d '{"phone": "+79111111111"}'
-curl -X PATCH localhost:8080/users/1 -d '{"phone": "+79222222222"}'
-curl localhost:8080/users/1   # phone +79222222222, phone_prev +79111111111
+curl -X PATCH localhost:8081/users/1 -d '{"phone": "+79111111111"}'
+curl -X PATCH localhost:8081/users/1 -d '{"phone": "+79222222222"}'
+curl localhost:8081/users/1   # phone +79222222222, phone_prev +79111111111
 $CH "SELECT phone, phone_prev, updated_at FROM dim_users WHERE id = 1 ORDER BY updated_at"
 ```
 
@@ -31,8 +33,8 @@ $CH "SELECT phone, phone_prev, updated_at FROM dim_users WHERE id = 1 ORDER BY u
 ## Тариф изменился с 1 ноября (SCD 2)
 
 ```bash
-curl 'localhost:8080/tariffs?date=2025-10-31'   # 560/280, valid_to 2025-11-01 00:00:00
-curl 'localhost:8080/tariffs?date=2025-11-01'   # 620/310, valid_to 2099-01-01 00:00:00
+curl 'localhost:8081/tariffs?date=2025-10-31'   # 560/280, valid_to 2025-11-01 00:00:00
+curl 'localhost:8081/tariffs?date=2025-11-01'   # 620/310, valid_to 2099-01-01 00:00:00
 $CH "SELECT id, price_day_kwph, price_night_kwph, valid_from, valid_to FROM dim_tariffs FINAL ORDER BY valid_from"
 ```
 
@@ -63,19 +65,21 @@ ORDER BY i.created_at;
 ## Корректировка показания (ReplacingMergeTree)
 
 ```bash
-curl -X POST localhost:8080/realty/1/readings \
+curl -X POST localhost:8081/realty/1/readings \
   -d '{"user_id":1,"gauge_id":1,"tariff_id":1,"reading_date":"2026-10-01","day_kw":99999,"night_kw":300}'
-curl 'localhost:8080/realty/1/readings?date_from=2026-10-01&date_to=2026-10-01'   # одна строка, day_kw 99999
+curl 'localhost:8081/realty/1/readings?date_from=2026-10-01&date_to=2026-10-01'   # одна строка, day_kw 99999
 $CH "SELECT count() FROM fact_meter_readings WHERE realty_id = 1 AND reading_date = '2026-10-01'"        # 2+
 $CH "SELECT count() FROM fact_meter_readings FINAL WHERE realty_id = 1 AND reading_date = '2026-10-01'"  # 1
 ```
 
 Старая строка остаётся в таблице, корректировка имеет более поздний `created_at` и побеждает в `FINAL`.
+В лабе 2 показания приходят из Kafka, та же корректировка через поток описана в
+[lab2-scenarios.md](lab2-scenarios.md#3-корректировка-из-потока).
 
 ## Замена счётчика (VersionedCollapsingMergeTree)
 
 ```bash
-curl -X POST localhost:8080/realty/1/gauges -d '{"gauge_id": 1001}'
+curl -X POST localhost:8081/realty/1/gauges -d '{"gauge_id": 1001}'
 $CH "SELECT gauge_id, sign, version FROM fact_gauge_bindings WHERE realty_id = 1 ORDER BY version, sign"
 # 1 +1 v1, 1 -1 v1, 1001 +1 v2
 $CH "SELECT gauge_id, version FROM fact_gauge_bindings FINAL WHERE realty_id = 1"

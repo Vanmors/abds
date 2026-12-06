@@ -11,7 +11,7 @@ public class InvoiceRepository {
     final static private String FIND_BY_REALTY_ID = """
             SELECT tariff_id, gauge_id, day_kw, night_kw,
                    price, toString(deadline) AS deadline_text, toString(created_at) AS created_at_text
-            FROM fact_invoice
+            FROM fact_invoice_dist
             WHERE realty_id = {realty_id:UInt64}
             ORDER BY created_at DESC
             LIMIT {limit:UInt64} OFFSET {offset:UInt64}
@@ -19,7 +19,7 @@ public class InvoiceRepository {
 
     final static private String COUNT_BY_REALTY_ID = """
             SELECT count() AS total
-            FROM fact_invoice
+            FROM fact_invoice_dist
             WHERE realty_id = {realty_id:UInt64}
             """;
 

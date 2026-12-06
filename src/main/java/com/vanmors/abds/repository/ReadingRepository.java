@@ -14,7 +14,7 @@ public class ReadingRepository {
     private static final LocalDate DATE_MAX = LocalDate.of(2149, 6, 6);
     private final Client client;
     private static final String INSERT = """
-            INSERT INTO fact_meter_readings (realty_id, user_id, tariff_id, gauge_id, reading_date, day_kw, night_kw, created_at)
+            INSERT INTO fact_meter_readings_dist (realty_id, user_id, tariff_id, gauge_id, reading_date, day_kw, night_kw, created_at)
             SELECT {realty_id:UInt64}, {user_id:UInt64}, {tariff_id:UInt64}, {gauge_id:UInt64},
                              {reading_date:Date}, {day_kw:UInt32}, {night_kw:UInt32}, now()
             """;
@@ -23,7 +23,7 @@ public class ReadingRepository {
             SELECT toString(reading_date) AS reading_date_text,
                    user_id, tariff_id, gauge_id,
                    day_kw, night_kw
-            FROM fact_meter_readings FINAL
+            FROM fact_meter_readings_dist FINAL
             WHERE realty_id = {realty_id:UInt64}
               AND reading_date BETWEEN {date_from:Date} AND {date_to:Date}
             ORDER BY reading_date

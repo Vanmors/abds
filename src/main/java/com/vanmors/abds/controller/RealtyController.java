@@ -6,6 +6,7 @@ import com.vanmors.abds.exception.BadRequestException;
 import com.vanmors.abds.model.NewReading;
 import com.vanmors.abds.service.GaugeBindingsService;
 import com.vanmors.abds.service.InvoiceService;
+import com.vanmors.abds.service.PaymentService;
 import com.vanmors.abds.service.RealtyService;
 import com.vanmors.abds.web.Requests;
 import io.javalin.http.Context;
@@ -20,12 +21,14 @@ public class RealtyController {
     private final RealtyService service;
     private final GaugeBindingsService gaugeBindingsService;
     private final InvoiceService invoiceService;
+    private final PaymentService paymentService;
 
     public RealtyController(final RealtyService realtyService, final GaugeBindingsService gaugeBindingsService,
-                            final InvoiceService invoiceService) {
+                            final InvoiceService invoiceService, final PaymentService paymentService) {
         this.service = realtyService;
         this.gaugeBindingsService = gaugeBindingsService;
         this.invoiceService = invoiceService;
+        this.paymentService = paymentService;
     }
 
     public void get(final Context ctx) {
@@ -53,6 +56,13 @@ public class RealtyController {
         final long limit = Requests.optionalNonNegativeParam(ctx, "limit", DEFAULT_LIMIT);
         final long offset = Requests.optionalNonNegativeParam(ctx, "offset", DEFAULT_OFFSET);
         ctx.json(invoiceService.getPage(id, limit, offset));
+    }
+
+    public void getPayments(final Context ctx) {
+        final long id = Requests.pathId(ctx);
+        final long limit = Requests.optionalNonNegativeParam(ctx, "limit", DEFAULT_LIMIT);
+        final long offset = Requests.optionalNonNegativeParam(ctx, "offset", DEFAULT_OFFSET);
+        ctx.json(paymentService.getPage(id, limit, offset));
     }
 
     public void bindGauge(final Context ctx) {
