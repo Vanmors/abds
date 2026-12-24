@@ -64,7 +64,7 @@ kafka-schema: wait
 	done
 	@for s in $(SHARDS); do \
 		echo "kafka schema on energosbyt_ch$$((2 * s - 1))"; \
-		sed "s/__SHARD__/$$s/g" sql/kafka_init.sql | $(call ch_client,$$((2 * s - 1))) || exit 1; \
+		sed -e "s/__SHARD__/$$s/g" -e "s/__KAFKA_PORT__/$(KAFKA_INTERNAL_PORT)/g" sql/kafka_init.sql | $(call ch_client,$$((2 * s - 1))) || exit 1; \
 	done
 
 # Generates datasets into data/.

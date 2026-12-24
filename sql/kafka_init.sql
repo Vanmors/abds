@@ -1,5 +1,5 @@
 -- Runs only on the first replica of shard __SHARD__ (not ON CLUSTER): the second replica gets the rows by replication.
--- __SHARD__ is substituted by the Makefile.
+-- __SHARD__ and __KAFKA_PORT__ are substituted by the Makefile.
 CREATE TABLE IF NOT EXISTS energosbyt.kafka_gauge_readings_shard__SHARD__
 (
     realty_id    UInt64,
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS energosbyt.kafka_gauge_readings_shard__SHARD__
     created_at   DateTime
 ) ENGINE = Kafka
 SETTINGS
-    kafka_broker_list = 'energosbyt_kafka:9092',
+    kafka_broker_list = 'energosbyt_kafka:__KAFKA_PORT__',
     kafka_topic_list = 'gauges_shard__SHARD__',
     kafka_group_name = 'clickhouse_gauges_shard__SHARD__',
     kafka_format = 'JSONEachRow',
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS energosbyt.kafka_payments_shard__SHARD__
     created_at       DateTime
 ) ENGINE = Kafka
 SETTINGS
-    kafka_broker_list = 'energosbyt_kafka:9092',
+    kafka_broker_list = 'energosbyt_kafka:__KAFKA_PORT__',
     kafka_topic_list = 'payments_shard__SHARD__',
     kafka_group_name = 'clickhouse_payments_shard__SHARD__',
     kafka_format = 'JSONEachRow',
