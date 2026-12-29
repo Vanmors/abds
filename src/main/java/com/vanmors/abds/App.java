@@ -9,6 +9,7 @@ import com.vanmors.abds.controller.UserController;
 import com.vanmors.abds.repository.*;
 import com.vanmors.abds.service.GaugeBindingsService;
 import com.vanmors.abds.service.InvoiceService;
+import com.vanmors.abds.service.PaymentService;
 import com.vanmors.abds.service.RealtyService;
 import com.vanmors.abds.service.TariffService;
 import com.vanmors.abds.service.UserService;
@@ -39,7 +40,8 @@ public final class App {
                 new RealtyService(realtyRepository, new ReadingRepository(client),
                         tariffRepository, gaugeRepository, new UserRepository(client)),
                 new GaugeBindingsService(new GaugeBindingsRepository(client), realtyRepository, gaugeRepository),
-                new InvoiceService(new InvoiceRepository(client), realtyRepository));
+                new InvoiceService(new InvoiceRepository(client), realtyRepository),
+                new PaymentService(new PaymentRepository(client), realtyRepository));
 
         final Javalin javalin = Javalin.create(c -> {
             c.concurrency.useVirtualThreads = true;

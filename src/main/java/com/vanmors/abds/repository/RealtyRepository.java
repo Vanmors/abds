@@ -12,7 +12,7 @@ public class RealtyRepository {
 
     private static final String FIND_BY_ID = """
         SELECT address, square, type, number, rooms, floor, porch
-        FROM dim_realty
+        FROM dim_realty_dist
         WHERE id = {id:UInt64}
         LIMIT 1
     """;

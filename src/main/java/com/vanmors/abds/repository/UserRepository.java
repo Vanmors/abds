@@ -12,21 +12,21 @@ public class UserRepository {
 
     private static final String FIND_BY_ID = """
             SELECT fio, phone, phone_prev
-            FROM dim_users FINAL
+            FROM dim_users_dist FINAL
             WHERE id = {id:UInt64}
             """;
 
     // updated_at + 1 keeps versions distinct when two updates arrive within the same second.
     private static final String SAVE = """
-            INSERT INTO dim_users (id, fio, phone, phone_prev, created_at, updated_at)
+            INSERT INTO dim_users_dist (id, fio, phone, phone_prev, created_at, updated_at)
             SELECT id, {fio:String}, {phone:String}, {phone_prev:String}, created_at, greatest(now(), updated_at + 1)
-            FROM dim_users FINAL
+            FROM dim_users_dist FINAL
             WHERE id = {id:UInt64}
             """;
 
     private static final String EXISTS_BY_ID = """
             SELECT 1
-            FROM dim_users
+            FROM dim_users_dist
             WHERE id = {id:UInt64}
             LIMIT 1
             """;

@@ -16,7 +16,7 @@ public class TariffRepository {
 
     private static final String EXISTS_BY_ID = """
             SELECT 1
-            FROM dim_tariffs
+            FROM dim_tariffs_dist
             WHERE id = {id:UInt64}
             LIMIT 1
             """;
@@ -24,7 +24,7 @@ public class TariffRepository {
     private static final String FIND_VALID_AT = """
             SELECT id, name, price_day_kwph, price_night_kwph,
                    toString(valid_from) AS valid_from_text, toString(valid_to) AS valid_to_text
-            FROM dim_tariffs FINAL
+            FROM dim_tariffs_dist FINAL
             WHERE valid_from <= toDateTime({date:Date}) AND toDateTime({date:Date}) < valid_to
             ORDER BY valid_from DESC
             LIMIT 1

@@ -12,6 +12,7 @@
         <maven.compiler.release>21</maven.compiler.release>
         <clickhouse.version>0.9.8</clickhouse.version>
         <javalin.version>7.2.4</javalin.version>
+        <kafka.version>3.9.0</kafka.version>
     </properties>
 
 
@@ -25,6 +26,11 @@
             <groupId>io.javalin</groupId>
             <artifactId>javalin</artifactId>
             <version>${javalin.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>kafka-clients</artifactId>
+            <version>${kafka.version}</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>

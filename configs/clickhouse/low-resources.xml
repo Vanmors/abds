@@ -1,0 +1,22 @@
+<!--
+    Six nodes on one laptop: system log tables below are flushed every few seconds on every node
+    and keep merges busy even with no queries. The Prometheus endpoint (:9363) reads metrics
+    from memory and does not depend on them. query_log, part_log and text_log stay for debugging.
+-->
+<clickhouse>
+    <logger>
+        <level>information</level>
+    </logger>
+    <text_log>
+        <level>information</level>
+    </text_log>
+
+    <asynchronous_metric_log remove="1"/>
+    <metric_log remove="1"/>
+    <query_metric_log remove="1"/>
+    <trace_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <background_schedule_pool_log remove="1"/>
+    <aggregated_zookeeper_log remove="1"/>
+    <query_views_log remove="1"/>
+</clickhouse>

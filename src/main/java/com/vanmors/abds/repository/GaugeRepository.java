@@ -8,7 +8,7 @@ public class GaugeRepository {
 
     private static final String EXISTS_BY_ID = """
             SELECT 1
-            FROM dim_gauges
+            FROM dim_gauges_dist
             WHERE id = {id:UInt64}
             LIMIT 1
             """;
