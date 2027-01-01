@@ -6,6 +6,8 @@ DROP TABLE IF EXISTS energosbyt.fact_gauge_bindings_dist ON CLUSTER energosbyt S
 DROP TABLE IF EXISTS energosbyt.fact_meter_readings_dist ON CLUSTER energosbyt SYNC;
 DROP TABLE IF EXISTS energosbyt.fact_invoice_dist ON CLUSTER energosbyt SYNC;
 DROP TABLE IF EXISTS energosbyt.fact_payments_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS energosbyt.mart_billing_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS energosbyt.bad_payments_dist ON CLUSTER energosbyt SYNC;
 DROP TABLE IF EXISTS energosbyt.dim_realty ON CLUSTER energosbyt SYNC;
 DROP TABLE IF EXISTS energosbyt.dim_gauges ON CLUSTER energosbyt SYNC;
 DROP TABLE IF EXISTS energosbyt.dim_tariffs ON CLUSTER energosbyt SYNC;
@@ -14,3 +16,5 @@ DROP TABLE IF EXISTS energosbyt.fact_gauge_bindings ON CLUSTER energosbyt SYNC;
 DROP TABLE IF EXISTS energosbyt.fact_meter_readings ON CLUSTER energosbyt SYNC;
 DROP TABLE IF EXISTS energosbyt.fact_invoice ON CLUSTER energosbyt SYNC;
 DROP TABLE IF EXISTS energosbyt.fact_payments ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS energosbyt.mart_billing ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS energosbyt.bad_payments ON CLUSTER energosbyt SYNC;

@@ -1,7 +1,7 @@
 # APP_PORT from .env.local; 8080 is taken by Kafka UI.
 # Reads go through the *_dist tables of the cluster. Readings and payments arrive from Kafka
 # (make streamer-start); the lab 1 write endpoints are kept and write through *_dist as well.
-@host = http://localhost:8081
+@host = http://localhost:8082
 
 ### Ping
 GET {{host}}/ping

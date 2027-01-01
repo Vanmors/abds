@@ -81,7 +81,7 @@ CH "SELECT reading_date, day_kw, night_kw, created_at FROM energosbyt.fact_meter
 ## 4. Сервис лабы 1 работает на кластере
 
 ```bash
-curl 'localhost:8081/realty/1/readings?date_from=2026-10-31&date_to=2026-11-01'
+curl 'localhost:8082/realty/1/readings?date_from=2026-10-31&date_to=2026-11-01'
 ```
 
 ```json
