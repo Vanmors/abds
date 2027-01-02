@@ -277,8 +277,8 @@ services:
       AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://localhost:${AIRFLOW_PORT}/execution/
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${AIRFLOW_USER:?AIRFLOW_USER is not set}:admin
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/passwords.json
-      AIRFLOW__API__SECRET_KEY: energosbyt-local-secret-key
-      AIRFLOW__API_AUTH__JWT_SECRET: energosbyt-local-jwt-secret-at-least-64-bytes-long-for-hs512-signing
+      AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?AIRFLOW_SECRET_KEY is not set}
+      AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?AIRFLOW_JWT_SECRET is not set}
       # Airflow 3 gives cron schedules an empty data interval by default, but the billing month
       # is derived from data_interval_start, so a run needs the whole month window.
       AIRFLOW__SCHEDULER__CREATE_CRON_DATA_INTERVALS: "true"
