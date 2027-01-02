@@ -75,6 +75,8 @@ vendor/
 target/
 .gradle/
 build/
+# Docker build contexts, not Gradle output
+!/build/
 
 # Python
 __pycache__/

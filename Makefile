@@ -1,4 +1,4 @@
-.PHONY: run rund services stop clean wait schema kafka-schema gen load setup teardown streamer-start streamer-stop dashboard
+.PHONY: run rund services stop clean wait schema kafka-schema gen load setup teardown streamer-start streamer-stop dashboard airflow-wait demo-orphan demo-fix
 .DEFAULT_GOAL = run
 
 export COMPOSE_ENV_FILES := .env.local
@@ -52,6 +52,16 @@ wait:
 	done; \
 	echo "Keeper is not ready" >&2; exit 1
 
+# Waits until the Airflow API server, scheduler and dag-processor are healthy (up to 5 minutes).
+# /healthz is not suitable: in Airflow 3 it returns the UI page with status 200.
+airflow-wait:
+	@for i in $$(seq 1 100); do \
+		curl -fs http://localhost:$(AIRFLOW_PORT)/api/v2/monitor/health 2>/dev/null \
+			| python3 script/airflow-healthy.py && { echo "Airflow is ready: http://localhost:$(AIRFLOW_PORT)"; exit 0; }; \
+		sleep 3; \
+	done; \
+	echo "Airflow is not ready" >&2; exit 1
+
 # Creates the database, replicated tables and their Distributed wrappers on the whole cluster.
 schema: wait
 	$(CLICKHOUSE_CLIENT) < sql/table_init.sql
@@ -99,6 +109,14 @@ teardown: wait
 	@CLICKHOUSE_PORT=$(CLICKHOUSE_PORT) ./script/wait-ddl-queue.sh
 	@CLICKHOUSE_PORT=$(CLICKHOUSE_PORT) KEEPER_PORT=$(KEEPER_PORT) ./script/drop-keeper.sh
 	@KAFKA_INTERNAL_PORT=$(KAFKA_INTERNAL_PORT) ./script/drop-kafka.sh "$(GROUPS)" "$(TOPICS)"
+
+# Adds a payment without an invoice to November 2023: clear the November run, it takes the quarantine branch.
+demo-orphan:
+	$(CLICKHOUSE_CLIENT) < sql/demo_orphan.sql
+
+# Removes the payment added by demo-orphan: clear the November run, it takes the publish branch again.
+demo-fix:
+	$(CLICKHOUSE_CLIENT) < sql/demo_fix.sql >/dev/null
 
 # Rebuilds the Grafana dashboard JSON from configs/grafana/queries/*.sql.
 # Grafana reads only the JSON, so it stays committed; run this after editing a query.

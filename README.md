@@ -8,13 +8,16 @@
 - **Лаба 1**: SCD 1/2/3 в ClickHouse, HTTP-сервис на Java 21 (Javalin, virtual threads, ClickHouse client-v2).
 - **Лаба 2**: кластер ClickHouse 3 шарда × 2 реплики с тремя узлами Keeper, приём показаний и платежей
   из Kafka по шардам, сервис читает через Distributed-обёртки, дашборд Grafana.
+- **Лаба 3**: Apache Airflow, DAG `energosbyt_billing` каждый месяц пересобирает витрину собираемости платежей
+  и откладывает платежи без счёта в карантин.
 
 ## Запуск
 
 ```bash
 make run              # кластер, Kafka, Prometheus, Grafana и приложение в docker compose
 make setup            # schema + kafka-schema + gen + load (нужен make run)
-curl -i localhost:8081/ping
+curl -i localhost:8082/ping
+make airflow-wait     # Airflow: http://localhost:8081 (admin / admin)
 make streamer-start   # продюсер в фоне: показания и платежи за 2023-11-01..2026-10-31, ~6 минут
 # дашборд: http://localhost:3000 (admin / admin), Kafka UI: http://localhost:8080
 make streamer-stop
@@ -25,11 +28,13 @@ make stop
 | Цель | Что делает |
 | --- | --- |
 | `make gen` | `generator/generate.py` пишет CSV в `data/` (только стандартная библиотека, фиксированный seed, ~5 с) |
-| `make schema` | `sql/table_init.sql`: база, 8 реплицируемых таблиц и 8 обёрток `*_dist`, всё `ON CLUSTER energosbyt` |
+| `make schema` | `sql/table_init.sql`: база, 10 реплицируемых таблиц и 10 обёрток `*_dist`, всё `ON CLUSTER energosbyt` |
 | `make kafka-schema` | 6 топиков (`kafka-topics --create`) и `sql/kafka_init.sql` на `ch1`, `ch3`, `ch5` |
 | `make load` | справочники и счета из `data/` через `*_dist` (показания и платежи приходят только из Kafka) |
 | `make setup` | `schema`, `kafka-schema`, `gen`, `load`; ~30 с |
 | `make teardown` | Kafka-таблицы, `sql/table_drop.sql` (`ON CLUSTER ... SYNC`), пути `/clickhouse` в Keeper, топики и группы; ~100 с |
+| `make airflow-wait` | ждёт, пока API-сервер, scheduler и dag-processor Airflow будут готовы |
+| `make demo-orphan` / `make demo-fix` | добавить в ноябрь 2023 платёж без счёта / удалить его мутацией |
 | `make streamer-start` / `make streamer-stop` | запустить продюсер в фоне / остановить |
 | `make dashboard` | собрать JSON дашборда из `configs/grafana/queries/*.sql` |
 
@@ -39,7 +44,7 @@ make stop
 docker compose читает `.env` автоматически, поэтому шаги CI, которые вызывают `docker compose logs` и
 `docker compose down -v` без `--env-file`, тоже получают переменные.
 
-Приложение слушает `APP_PORT=8081`: порт 8080 по заданию занимает Kafka UI.
+Приложение слушает `APP_PORT=8082`: порт 8080 по заданию занимает Kafka UI, 8081 занимает Airflow.
 
 ## Кластер
 
@@ -50,6 +55,8 @@ docker compose читает `.env` автоматически, поэтому ш
 | `energosbyt_kafka` | Kafka в режиме KRaft, автосоздание топиков, 1 партиция | `docker-compose.yml` |
 | `energosbyt_kafka_ui`, `energosbyt_kafka_exporter` | веб-интерфейс и метрики Kafka | |
 | `prometheus`, `grafana` | метрики и дашборд | `configs/prometheus/`, `configs/grafana/` |
+| `energosbyt_airflow` | API-сервер с UI, scheduler и dag-processor, DAG'и из `dags/` | `build/airflow/`, `configs/airflow/` |
+| `energosbyt_airflow_db` | PostgreSQL, база метаданных Airflow | `docker-compose.yml` |
 | `app` | HTTP-сервис | `Dockerfile` |
 | `streamer` | продюсер, профиль `streamer`, запускается только `make streamer-start` | тот же образ, другой main |
 
@@ -62,7 +69,7 @@ docker compose читает `.env` автоматически, поэтому ш
   Сами куски реплика скачивает с соседней реплики. Три узла переживают отказ одного: запись подтверждает
   большинство (2 из 3). При потере кворума реплицируемые таблицы становятся readonly, `SELECT` работает.
 
-**Ресурсы.** 15 контейнеров на ноутбуке и на раннере GitHub Actions:
+**Ресурсы.** 17 контейнеров на ноутбуке и на раннере GitHub Actions:
 
 - у каждого узла ClickHouse `mem_limit: 1g`;
 - `configs/clickhouse/low-resources.xml` отключает системные логи, которые без запросов пишутся каждые несколько
@@ -87,6 +94,8 @@ docker compose читает `.env` автоматически, поэтому ш
 | `fact_meter_readings` | `ReplicatedReplacingMergeTree(created_at)` | `(realty_id, reading_date)` | `toYear(reading_date)` | одно значение на объект и дату, побеждает более поздний `created_at` |
 | `fact_invoice` | `ReplicatedMergeTree` | `(realty_id, created_at)` | нет | страница счетов объекта, отсортированная по дате |
 | `fact_payments` | `ReplicatedMergeTree` | `(realty_id, created_at)` | нет | страница платежей объекта по дате, как у счетов; ~40 000 строк, партиции не нужны |
+| `mart_billing` | `ReplicatedMergeTree` | `(billing_month, realty_id)` | `toYYYYMM(billing_month)` | витрина собираемости: строка на объект за месяц, DAG пересобирает её по одной партиции |
+| `bad_payments` | `ReplicatedMergeTree` | `(realty_id, invoice_deadline, created_at)` | `toYYYYMM(dateSub(MONTH, 1, invoice_deadline))` | карантин платежей без счёта |
 
 Поверх каждой таблицы создана обёртка `<таблица>_dist` на движке `Distributed`.
 
@@ -94,13 +103,19 @@ docker compose читает `.env` автоматически, поэтому ш
 - `ReplacingMergeTree` схлопывает дубли только внутри партиции. Партиция показаний считается от `reading_date`,
   а он входит в ключ, поэтому корректировка всегда попадает в ту же партицию, что и исходная строка.
   Партиции по годам держат число parts небольшим (4 партиции на 3 года).
+- `mart_billing`: месяц стоит первым в ключе, потому что витрину читают за месяц, а `realty_id` вторым,
+  чтобы внутри месяца быстро находить объект. Партиция на месяц позволяет пересобрать его через `DROP PARTITION`,
+  не трогая остальные.
+- `bad_payments`: сироту ищут по объекту и сроку счёта, это и есть ключ. Партиция считается по месяцу счёта,
+  поэтому её идентификатор совпадает с партицией `mart_billing`, и повтор прогона заменяет карантин месяца,
+  а не дублирует его.
 - Справочники маленькие, партиционирование только добавило бы parts.
 
 ### Ключи шардирования
 
 | Таблицы | Ключ | Почему |
 | --- | --- | --- |
-| все `fact_*` | `(realty_id - 1) % 3` | задан заданием и совпадает с правилом выбора топика продюсером: объект 1 на шарде 1, объект 2 на шарде 2 |
+| все `fact_*`, `mart_billing`, `bad_payments` | `(realty_id - 1) % 3` | задан заданием и совпадает с правилом выбора топика продюсером: объект 1 на шарде 1, объект 2 на шарде 2 |
 | все `dim_*` | `(id - 1) % 3` | то же правило по `id` |
 
 Почему справочники шардируются тем же правилом:
@@ -242,6 +257,75 @@ Grafana провижинится из репозитория (`configs/grafana/p
 завершится ошибкой. Grafana читает только JSON и перечитывает его примерно раз в 10 с.
 После правки `.sql` нужно запустить `make dashboard` и закоммитить оба файла. Проверка, что JSON собран из
 текущих `.sql`: `make dashboard && git diff --exit-code configs/grafana/dashboards/energosbyt.json`.
+
+## Airflow: витрина собираемости
+
+DAG [dags/energosbyt_billing.py](dags/energosbyt_billing.py) запускается 11-го числа в 03:00 по Москве, когда срок
+оплаты счетов за прошлый месяц (10-е число) уже прошёл. Один прогон собирает один месяц.
+
+```text
+refresh_billing_month ──► validate_billing ──► pick_path ──► quarantine ─┐
+                                                  │                      ├─► summary
+                                                  └──────────► publish ──┘
+```
+
+| Задача | Что делает |
+| --- | --- |
+| `refresh_billing_month` | `DROP PARTITION` месяца, затем `INSERT` в `mart_billing_dist` из счетов, платежей и адресов |
+| `validate_billing` | сверяет с `fact_invoice` число строк и `sum(charged)`, расхождение валит задачу; сирот только считает |
+| `pick_path` | `quarantine`, если есть сироты, иначе `publish` |
+| `quarantine` | заменяет в `bad_payments` партицию месяца текущими сиротами |
+| `publish` | печатает, что витрина месяца опубликована |
+| `summary` | печатает месяц, начислено, собрано и число сирот |
+
+- **Месяц** это начало месяца от `data_interval_start`. Airflow 3 по умолчанию даёт cron-расписанию пустое окно,
+  и ручной запуск с датой 2023-12-15 собрал бы декабрь. Поэтому в `docker-compose.yml` включён
+  `AIRFLOW__SCHEDULER__CREATE_CRON_DATA_INTERVALS`.
+- **Сирота** это платёж, для которого нет счёта с той же парой (`realty_id`, `invoice_deadline`). В витрину он
+  не попадает. Это плохие входные данные, а не ошибка кода, поэтому прогон остаётся зелёным.
+- **Платежи суммируются до джойна** со счетами: иначе несколько частичных оплат размножили бы строку счёта
+  и завысили `charged`.
+- **`billing_month` берётся из окна прогона**, а не из строк: ошибка в фильтре не запишет данные в чужие партиции,
+  и её поймает `validate_billing`.
+- **Вставка ждёт обе реплики** (`insert_quorum = 2`): следующая задача может читать с любой из них.
+- **Реквизиты ClickHouse** лежат в connection `energosbyt_ch`. Он импортируется при старте контейнера из
+  `configs/airflow/connections.json.tmpl`, значения подставляются из `.env.local`.
+
+Новый DAG стоит на паузе, её нужно снять в UI после `make setup`: до него таблиц ещё нет. После снятия паузы
+Airflow сразу запускает последний закрытый месяц. Если счетов за него в датасете нет, прогон зелёный и пустой.
+
+### Сценарии
+
+Данные: 36 000 счетов и 40 606 платежей, то есть после `make setup` и полного прогона `make streamer-start`.
+
+| Сценарий | Что запускали | Airflow | ClickHouse |
+| --- | --- | --- | --- |
+| Первый прогон | Trigger, логическая дата 2023-12-15 | зелёный, `publish` выполнена, `quarantine` пропущена | партиция `202311`, 1 000 строк на 1 000 счетов |
+| Бэкфилл | Trigger 2024-01-15 и 2024-02-15 | два зелёных прогона | добавились `202312` и `202401` по 1 000 строк, ноябрь не изменился |
+| Идемпотентность | Clear ноябрьского прогона | тот же прогон, вторая попытка, зелёный | строки и суммы те же, дублей нет |
+| Сирота в карантине | `make demo-orphan`, Clear ноября | зелёный, `quarantine` выполнена, `publish` пропущена | платёж объекта 999999 в `bad_payments`, витрина не изменилась; повторный Clear не дублирует его |
+| Сирота убрана | `make demo-fix`, Clear ноября | зелёный, снова `publish` | платежа нет в `fact_payments`, запись в `bad_payments` остаётся как история |
+| Баг пайплайна | из подзапроса счетов убран `WHERE` с месяцем | `validate_billing` красная после 3 попыток, следующие задачи `upstream_failed` | начислено в витрине 5 468 963 260, в счетах 135 763 160; после исправления и нового прогона суммы вернулись |
+
+Собранные месяцы, в копейках:
+
+| `billing_month` | Строк | `charged` | `paid` | `debt` | Объектов с переплатой |
+| --- | --- | --- | --- | --- | --- |
+| 2023-11-01 | 1 000 | 135 763 160 | 117 799 454 | 17 963 706 | 58 |
+| 2023-12-01 | 1 000 | 140 941 840 | 123 110 627 | 17 831 213 | 48 |
+| 2024-01-01 | 1 000 | 141 200 020 | 121 147 777 | 20 052 243 | 51 |
+
+Запросы для проверки:
+
+```sql
+SELECT billing_month, count(), sum(charged), sum(paid), sum(debt), countIf(debt < 0)
+FROM energosbyt.mart_billing_dist GROUP BY billing_month ORDER BY billing_month;
+
+SELECT * FROM energosbyt.bad_payments_dist;
+```
+
+Второй Trigger с той же логической датой вернёт 409, поэтому месяц повторяют через Clear. `make teardown` чистит
+кластер, но не историю Airflow: после нового `make setup` месяцы тоже пересобирают через Clear.
 
 ## Данные
 

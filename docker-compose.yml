@@ -244,6 +244,62 @@ services:
       - prometheus
       - energosbyt_ch1
 
+  energosbyt_airflow_db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - ./volume/energosbyt_airflow_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  energosbyt_airflow:
+    build: ./build/airflow
+    restart: unless-stopped
+    environment:
+      AIRFLOW_PORT: ${AIRFLOW_PORT:?AIRFLOW_PORT is not set}
+      # Referenced by configs/airflow/connections.json.tmpl.
+      CLICKHOUSE_HTTP_PORT: ${CLICKHOUSE_HTTP_PORT}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE}
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@energosbyt_airflow_db/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__PARALLELISM: 4
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: Europe/Moscow
+      # Tasks report their state here, the default is port 8080.
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://localhost:${AIRFLOW_PORT}/execution/
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${AIRFLOW_USER:?AIRFLOW_USER is not set}:admin
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/passwords.json
+      AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?AIRFLOW_SECRET_KEY is not set}
+      AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?AIRFLOW_JWT_SECRET is not set}
+      # Airflow 3 gives cron schedules an empty data interval by default, but the billing month
+      # is derived from data_interval_start, so a run needs the whole month window.
+      AIRFLOW__SCHEDULER__CREATE_CRON_DATA_INTERVALS: "true"
+      # A new file in dags/ appears in half a minute instead of the default five.
+      AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: 30
+    ports:
+      - "${AIRFLOW_PORT}:${AIRFLOW_PORT}"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ./configs/airflow:/etc/airflow:ro
+      - ./volume/energosbyt_airflow/logs:/opt/airflow/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:${AIRFLOW_PORT}/api/v2/monitor/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+    depends_on:
+      energosbyt_airflow_db:
+        condition: service_healthy
+
   app:
     build: .
     env_file: .env.local
@@ -255,7 +311,7 @@ services:
       energosbyt_ch1:
         condition: service_healthy
 
-  # Not started by make run (profile): the stack stays at 14 services. Run via make streamer-start.
+  # Not started by make run (profile): not a part of the base stack. Run via make streamer-start.
   streamer:
     build: .
     profiles: [streamer]
